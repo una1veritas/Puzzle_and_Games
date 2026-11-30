@@ -22,7 +22,7 @@ class bitarray:
         elif isinstance(initval, int) :
             self.bits = initval
         else:
-            raise NotImplementedError('{initval} is invalid as initializer.')
+            raise NotImplementedError('{initval} is invalid as an initializer.')
     
     def __int__(self):
         return self.bits
