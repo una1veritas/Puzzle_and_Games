@@ -100,6 +100,123 @@ def _kokushi(counts):
     has_pair = any(counts[i] >= 2 for i in KOKUSHI_INDICES)
     return 13 - kinds - (1 if has_pair else 0)
 
+def counts_to_sorted_num_tiles(counts):
+    """
+    counts (長さ34の頻度配列) から、
+    数牌(0..26)を (数値 1..9, スート 0..2) のタプルでソートしたリストに変換する。
+    """
+    return [
+        (num + 1, suit)
+        for num in range(9)
+        for suit in range(3)
+        for _ in range(counts[suit * 9 + num])
+    ]
+
+def missing_tiles_by_insertion(sorted_hand, sorted_target):
+    """
+    ともに (数値, スート) でソート済みのタプル列に対し、
+    sorted_target を部分列として成立させる最小の不足枚数（挿入数）を返す。
+    """
+    i = j = 0
+    n, m = len(sorted_hand), len(sorted_target)
+    matched = 0
+
+    while i < n and j < m:
+        if sorted_hand[i] == sorted_target[j]:
+            matched += 1
+            i += 1
+            j += 1
+        elif sorted_hand[i] < sorted_target[j]:
+            i += 1
+        else:
+            j += 1
+
+    return m - matched
+
+def calc_yaku_lacks(counts):
+    """一盃口・二盃口・三色同順の成立までの最小不足枚数を返す"""
+    hand = counts_to_sorted_num_tiles(counts)
+
+    # 1. 一盃口: 同スート (k, k, k+1, k+1, k+2, k+2) (k=1..7, suit=0..2)
+    iipeiko_targets = [
+        [(k + d, suit) for d in range(3) for _ in range(2)]
+        for suit in range(3)
+        for k in range(1, 8)
+    ]
+    iipeiko_lack = min(missing_tiles_by_insertion(hand, t) for t in iipeiko_targets)
+
+    # 2. 二盃口: 上記一盃口パターン2組の和（(num, suit) 昇順にソートして結合）
+    ryanpeiko_lack = min(
+        missing_tiles_by_insertion(hand, sorted(t1 + t2))
+        for idx, t1 in enumerate(iipeiko_targets)
+        for t2 in iipeiko_targets[idx:]
+    )
+
+    # 3. 三色同順: 3スート共通で (k, k+1, k+2) (k=1..7)
+    sanshoku_targets = [
+        [(k + d, suit) for d in range(3) for suit in range(3)]
+        for k in range(1, 8)
+    ]
+    sanshoku_lack = min(missing_tiles_by_insertion(hand, t) for t in sanshoku_targets)
+
+    return iipeiko_lack, ryanpeiko_lack, sanshoku_lack
+
+def count_melds_by_type(player_melds):
+    """副露リストから、鳴きの合計数・刻子系(ポン/カン)数・順子系(チー)数を返す"""
+    total_melds = len(player_melds)
+    open_koutsu = sum(1 for m in player_melds if m["type"] in ("PON", "MINKAN", "KAKAN"))
+    ankan = sum(1 for m in player_melds if m["type"] == "ANKAN")
+    open_shuntsu = sum(1 for m in player_melds if m["type"] == "CHII")
+    is_menzen = (open_koutsu + open_shuntsu) == 0  # 暗槓のみなら門前扱い
+    return {
+        "total_melds": total_melds,
+        "open_koutsu": open_koutsu,   # 明刻・明槓の数
+        "ankan": ankan,               # 暗槓の数
+        "open_shuntsu": open_shuntsu, # 明順（チー）の数
+        "is_menzen": int(is_menzen),  # 門前フラグ (1:門前, 0:副露あり)
+    }
+
+def count_concealed_koutsu(counts):
+    """純手牌(counts: 長さ34)の中で3枚以上ある牌（暗刻候補）の個数を返す"""
+    return sum(1 for x in counts if x >= 3)
+
+def calc_flush_and_yakuman_lacks(counts):
+    """
+    清一色・九連宝燈・混一色・緑一色の「成立（14枚完成）までの不足枚数」を返す。
+    """
+    honors = sum(counts[27:34])  # 字牌の合計枚数
+    suit_sums = [sum(counts[s*9 : (s+1)*9]) for s in range(3)]  # 萬・筒・索それぞれの枚数
+
+    # 1. 清一色: 14 - (最も多いスートの枚数)
+    chinitsu_lack = 14 - max(suit_sums)
+
+    # 2. 混一色: 14 - (最も多いスートの枚数 + 字牌の枚数)
+    honitsu_lack = 14 - (max(suit_sums) + honors)
+
+    # 3. 九連宝燈: 同スートで 1と9を最大3枚ずつ、2..8を最大1枚ずつカウントし、14から引く
+    #    （※実際は「1112345678999(13枚) + 同スート任意1枚(14枚目)」なので、
+    #       基本13枚の一致数 + 余剰同スート牌が1枚以上あれば+1）
+    chuuren_lack = 14
+    for s in range(3):
+        base_match = (
+            min(counts[s*9 + 0], 3)
+            + sum(min(counts[s*9 + i], 1) for i in range(1, 8))
+            + min(counts[s*9 + 8], 3)
+        )
+        # 基本13枚以外の「14枚目の同スート牌」をすでに持っているか？
+        extra = 1 if suit_sums[s] > base_match else 0
+        chuuren_lack = min(chuuren_lack, 14 - (base_match + extra))
+
+    # 4. 緑一色: 2s(19), 3s(20), 4s(21), 6s(23), 8s(25), 發(32) の合計枚数を14から引く
+    green_indices = [19, 20, 21, 23, 25, 32]
+    ryuuiisou_lack = 14 - sum(counts[i] for i in green_indices)
+
+    return {
+        "chinitsu_lack": chinitsu_lack,     # 清一色までの不足枚数
+        "chuuren_lack": chuuren_lack,       # 九連宝燈までの不足枚数
+        "honitsu_lack": honitsu_lack,       # 混一色までの不足枚数
+        "ryuuiisou_lack": ryuuiisou_lack,   # 緑一色までの不足枚数
+    }
 
 def calc_shanten(tile_ids, num_melds=0):
     """手牌(副露を除く)のシャンテン数を返す。

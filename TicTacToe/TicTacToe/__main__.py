@@ -36,12 +36,12 @@ class bitarray:
             return 0
         return (self.bits.bit_length() + self.BITWIDTH - 1) // self.BITWIDTH
 
-    def _get_element(self, ix):
+    def get_element(self, ix):
         if ix < 0:
             raise IndexError("bitarray index out of range")
         return self.BITMASK & (self.bits >> (self.BITWIDTH * ix))
 
-    def set(self, ix, val):
+    def set_element(self, ix, val):
         if ix < 0:
             raise IndexError("bitarray index out of range")
         ival = operator.index(val) & self.BITMASK
@@ -53,12 +53,12 @@ class bitarray:
             start, stop, step = index.indices(len(self))
             newbits = 0
             for out_ix, src_ix in enumerate(range(start, stop, step)):
-                val = self._get_element(src_ix)
+                val = self.get_element(src_ix)
                 newbits |= val << (self.BITWIDTH * out_ix)
             return bitarray(newbits)
 
         ix = operator.index(index)
-        return self._get_element(ix)
+        return self.get_element(ix)
 
     def __setitem__(self, index, value):
         if isinstance(index, slice):
@@ -75,7 +75,7 @@ class bitarray:
             return
 
         ix = operator.index(index)
-        self.set(ix, value)
+        self.set_element(ix, value)
 
     def __repr__(self):
         return f"bitarray({self})"
