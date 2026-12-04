@@ -6,6 +6,12 @@ import xml.etree.ElementTree as ET
 import zipfile
 import zlib
 
+# 特定の関数だけ読み込む場合
+from discard_reason import calc_yaku_lacks, calc_flush_and_yakuman_lacks
+
+# またはモジュール全体を読み込む場合
+#import discard_reason
+
 # タグの対応関係
 TSUMO_TAGS = {"T": 0, "U": 1, "V": 2, "W": 3}
 DAHAI_TAGS = {"D": 0, "E": 1, "F": 2, "G": 3}
@@ -265,18 +271,43 @@ def run_kyoku_simulation(root, target_kyoku=0, target_honba=0):
             msg = f"P{player} ツモ: [{parse_tile(tile)}] 残り {wall_count}枚, 累計ツモ {tsumo_count}回"
             print_table_state(hands, melds, rivers, action_msg=msg)
 
+        # # === 打牌 ===
+        # elif len(tag) >= 2 and tag[0] in DAHAI_TAGS and tag[1:].isdigit():
+        #     player = DAHAI_TAGS[tag[0]]
+        #     tile = tag[1:]
+        #
+        #     if tile in hands[player]:
+        #         hands[player].remove(tile)
+        #     rivers[player].append(tile)
+        #     hands[player] = sort_tiles(hands[player])
+        #
+        #     msg = f"P{player} 打牌: {parse_tile(tile)}"
+        #     print_table_state(hands, melds, rivers, action_msg=msg)
+        
         # === 打牌 ===
         elif len(tag) >= 2 and tag[0] in DAHAI_TAGS and tag[1:].isdigit():
             player = DAHAI_TAGS[tag[0]]
             tile = tag[1:]
 
+            # ★ 打牌前の手牌 (14枚 or 副露後の枚数) を counts[0..33] に変換
+            counts = [0] * 34
+            for t in hands[player]:
+                counts[int(t) // 4] += 1
+
+            # ここで手役の不足枚数をテスト出力
+            iipei, ryanpei, sanshoku = calc_yaku_lacks(counts)
+            flush_lacks = calc_flush_and_yakuman_lacks(counts)
+            if min(iipei, sanshoku, flush_lacks["honitsu_lack"]) <= 2:
+                print(
+                    f"  [手役気配 P{player}] 打:{parse_tile(tile)} | "
+                    f"一盃口不足:{iipei}, 三色不足:{sanshoku}, 混一色不足:{flush_lacks['honitsu_lack']}"
+                )
+
+            # （既存の打牌処理）
             if tile in hands[player]:
                 hands[player].remove(tile)
             rivers[player].append(tile)
             hands[player] = sort_tiles(hands[player])
-
-            msg = f"P{player} 打牌: {parse_tile(tile)}"
-            print_table_state(hands, melds, rivers, action_msg=msg)
 
         # === 副露（鳴き） ===
         elif tag == "N":
@@ -323,7 +354,7 @@ if __name__ == "__main__":
     if sys.platform == "win32":
         sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 
-    zip_path = "/Users/sin/Downloads/mjlog_pf4-20_n30.zip"
+    zip_path = "/Volumes/Media_SSD/Downloads/Dataset/mjlog_pf4-20_n30.zip"
 
     if len(sys.argv) > 1:
         zip_path = sys.argv[1]

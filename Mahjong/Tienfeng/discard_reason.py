@@ -4,6 +4,30 @@ import sys
 import xml.etree.ElementTree as ET
 import zipfile
 import zlib
+from collections import Counter
+"""
+from dataclasses import dataclass
+
+@dataclass(frozen=True, order=True)
+class NumTile:
+    num: int   # 1..9（第1ソートキー：数値）
+    suit: int  # 0:m, 1:p, 2:s（第2ソートキー：スート）
+
+    def __str__(self):
+        return f"{self.num}{('m', 'p', 's')[self.suit]}"
+
+class HandAnalyzer:
+    #長さ34の counts 配列をラップして、直感的な操作を提供するクラス
+    def __init__(self, counts: list[int]):
+        self.counts = counts
+        # 生成時に「数値メイン・スートサブ」のソート済み数牌リストも作っておく
+        self.sorted_num_tiles = [
+            NumTile(num + 1, suit)
+            for num in range(9)
+            for suit in range(3)
+            for _ in range(counts[suit * 9 + num])
+        ]
+"""
 
 # --- 定数・マッピング定義 ---
 SUITS = ["m", "p", "s"]
@@ -160,6 +184,15 @@ def calc_yaku_lacks(counts):
     sanshoku_lack = min(missing_tiles_by_insertion(hand, t) for t in sanshoku_targets)
 
     return iipeiko_lack, ryanpeiko_lack, sanshoku_lack
+
+
+
+def summarize_melds(player_melds):
+    c = Counter(m["type"] for m in player_melds)
+    koutsu = c["PON"] + c["MINKAN"] + c["KAKAN"] + c["ANKAN"]
+    shuntsu = c["CHII"]
+    is_menzen = int(len(player_melds) == c["ANKAN"])
+    return koutsu, shuntsu, is_menzen
 
 def count_melds_by_type(player_melds):
     """副露リストから、鳴きの合計数・刻子系(ポン/カン)数・順子系(チー)数を返す"""
@@ -2010,6 +2043,18 @@ class MahjongGameStateAnalyzer:
             )
         print("=" * 75 + "\n")
 
+
+if __name__ == "__main__":
+    # テスト用の手牌（例：三色同順と一盃口が近い手牌）
+    # 2m,3m,4m, 2p,3p, 2s,3s,4s, 5s,5s,6s,7s, 東
+    test_counts = [0] * 34
+    for idx in [1, 2, 3,  10, 11,  19, 20, 21, 22, 22, 23, 24, 27]:
+        test_counts[idx] += 1
+
+    print("一盃口・二盃口・三色 不足枚数:", calc_yaku_lacks(test_counts))
+    print("染め手・役満 不足枚数:", calc_flush_and_yakuman_lacks(test_counts))
+    
+    exit(0)
 
 if __name__ == "__main__":
     zip_path = "/Users/sin/Downloads/mjlog_pf4-20_n30.zip"
