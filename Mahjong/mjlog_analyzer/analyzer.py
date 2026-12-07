@@ -404,11 +404,14 @@ def run_feature_extraction_sample(db_path: str, sample_limit: int = 20):
         for i, row in enumerate(reader.iter_tedashi_samples(limit=sample_limit), start=1):
             feats = extract_features_from_row(row)
             hand_tiles = [Tile(t) for t in json.loads(row["hand_snapshot"])]
+            melds_tiles = [' '.join([str(Tile(t)) for t in m['tiles']]) for m in json.loads(row["melds_snapshot"])]
             print(
                 f"[{i:2d}] 局:{feats['round_num']} 巡目:{feats['turn_count']:2d} P{row['player']}({feats['init_rank']}位) "
                 f"| 他家立直:{feats['other_riichi_cnt']} "
-                f"| 手牌:{hand_tiles} -> 打:{feats['discarded_label']} "
-                f"| シャンテン:{feats['shanten_before']}->{feats['shanten_after']} "
+                f"| 手牌: {' '.join([str(t) for t in hand_tiles])} -> 打:{feats['discarded_label']} ", end="")
+            if len(melds_tiles) > 0 :
+                print(f"| 副露: {', '.join(melds_tiles)} ", end="")
+            print(f"| シャンテン:{feats['shanten_before']}->{feats['shanten_after']} "
                 f"| 混一不足:{feats['honitsu_lack']} 三色不足:{feats['sanshoku_lack']} "
                 f"| 結果:和了={feats['did_win']}/放銃={feats['did_deal_in']}"
             )

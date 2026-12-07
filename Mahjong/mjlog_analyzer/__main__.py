@@ -15,17 +15,12 @@
     #
     # print("全件格納完了")
 
-# if __name__ == "__main__":
-#     zip_path = "/Volumes/Media_SSD/Downloads/Dataset/mjlog_pf4-20_n30.zip"
-#     # DuckDB を使う場合は use_duckdb=True, db_path="tenhou_pf4.duckdb" に変更
-#     ingest_zip_to_db(zip_path, "/Volumes/Media_SSD/Downloads/Dataset/tenhou_pf4.sqlite", use_duckdb=False)
-
 # __main__.py
 from analyzer import run_feature_extraction_sample
 
 if __name__ == "__main__":
     db_path = "/Volumes/Media_SSD/Downloads/Dataset/tenhou_pf4.sqlite"
-    run_feature_extraction_sample(db_path, sample_limit=100)
+    run_feature_extraction_sample(db_path, sample_limit=300)
 
 '''
 性能・運用上の補足
