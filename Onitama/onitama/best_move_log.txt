@@ -1,0 +1,34 @@
+minimax	init_cards=("Ox", "Frog", "Tiger", "Monkey", "Elephant")
+depth	score	sec
+5	0	1.1861
+5	0	1.164
+5	0	1.1581
+6	0	15.2011
+6	0	15.4265
+6	0	15.2982
+7	6	259.7550
+
+minimax_memorized	init_cards=("Ox", "Frog", "Tiger", "Monkey", "Elephant") 
+depth	score	sec	memolen
+5	0	1.0738	210106
+5	0	1.0633	210106
+5	0	1.0572	210106
+6	0	11.2183	2003898
+6	0	11.2544	2003898
+7	0	125.4999	20193322
+7	0	126.3048	20193322
+
+alphabeta	init_cards=("Ox", "Frog", "Tiger", "Monkey", "Elephant") 
+depth	score	sec
+5	0	0.0330
+5	0	0.0309
+6	0	0.3179
+6	0	0.3244
+7	0	0.7293
+7	0	0.7377
+8	0	9.5903
+8	0	9.5110
+8	0	9.3428
+9	0	20.6872
+9	0	20.0810
+10	0	337.4312
