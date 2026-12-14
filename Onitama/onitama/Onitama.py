@@ -2,7 +2,6 @@ from dataclasses import dataclass, field, InitVar
 from typing import ClassVar
 import random
 from itertools import product
-import tkinter as tk
 import math
 #from duckdb._expression import col
 
@@ -164,6 +163,34 @@ class GameState:
     # クラス初期化時などに1回だけ事前計算するテーブル:
     # MOVE_TABLE[turn][card_id][src_ix] -> tuple of dst_ix (0..24)
     # ※ 事前計算しない場合でも、以下のように 1次元インデックスで直接 yield できます
+
+    def ordered_moves(self):
+        """優先度順にバケット分けして合法手を返す"""
+        win_moves = []      # 1. 即勝利（王取り・玉座到達）
+        capture_moves = []  # 2. 弟子を取る手
+        center_moves = []   # 3. 中央付近への前進
+        other_moves = []    # 4. その他
+
+        turn = self.turn
+        enemy_throne = 2 if turn == self.PLAYER_BLUE else 22
+
+        for src, dst, slot in self.legal_moves():
+            target = self.board[dst]
+            # 即勝利判定: 相手の王(type==1)を取るか、自分の王(type==1)が相手玉座へ
+            if (target != 0 and (target & 3) == 1) or \
+               ((self.board[src] & 3) == 1 and dst == enemy_throne):
+                win_moves.append((src, dst, slot))
+            elif target != 0:
+                capture_moves.append((src, dst, slot))
+            elif 6 <= dst <= 18:  # 盤面中央3行
+                center_moves.append((src, dst, slot))
+            else:
+                other_moves.append((src, dst, slot))
+
+        yield from win_moves
+        yield from capture_moves
+        yield from center_moves
+        yield from other_moves
 
     def legal_moves(self):
         """探索用: 現在の手番のすべての合法手 (src_ix, dst_ix, card_slot) を yield する"""
@@ -418,6 +445,48 @@ class GameState:
             print(f'memo size = {len(memo)}')
         return best_mv, best_val
     
+    def search_root(self, depth: int, prev_best_mv=None):
+        """指定された深さ depth でルート探索を行い、(最善手, 評価値) を返す"""
+        is_max = (self.turn == self.PLAYER_BLUE)
+        alpha = -100000
+        beta = 100000
+        best_val = -100000 if is_max else 100000
+        best_mv = None
+
+        # 合法手リストを作り、前回の最善手があれば先頭に移動させる
+        moves = list(self.ordered_moves())
+        if prev_best_mv is not None and prev_best_mv in moves:
+            moves.remove(prev_best_mv)
+            moves.insert(0, prev_best_mv)
+
+        for src, dst, slot in moves:
+            captured = self.make_move(src, dst, slot)
+            val = self.alphabeta(depth - 1, alpha, beta, not is_max)
+            self.unmake_move(src, dst, slot, captured)
+
+            if is_max:
+                if val > best_val:
+                    best_val = val
+                    best_mv = (src, dst, slot)
+                if best_val > alpha:
+                    alpha = best_val
+            else:
+                if val < best_val:
+                    best_val = val
+                    best_mv = (src, dst, slot)
+                if best_val < beta:
+                    beta = best_val
+
+        return best_mv, best_val
+
+    def iterative_deepening(self, max_depth: int):
+        """深さ 1 から max_depth まで反復深化で探索する"""
+        best_mv = None
+        best_val = 0
+        for d in range(1, max_depth + 1):
+            best_mv, best_val = self.search_root(d, prev_best_mv=best_mv)
+        return best_mv, best_val
+
     # ★引数に alpha, beta を追加
     def alphabeta(self, depth: int, alpha: int, beta: int, is_maximizing: bool) -> int:
         if depth == 0 or self.is_game_over():
@@ -430,7 +499,7 @@ class GameState:
 
         if is_maximizing:
             best = -100000
-            for src, dst, slot in self.legal_moves():
+            for src, dst, slot in self.ordered_moves():
                 if src == -1:
                     '''合法手がない場合'''
                     self.cards[slot], self.cards[2] = self.cards[2], self.cards[slot]
@@ -510,177 +579,22 @@ class BitSolver:
     def search(state: int, depth: int) -> int:
         ...
 
-class OnitamaGUI:
-    def __init__(self, root):
-        self.root = root
-        self.root.title("Onitama Prototype")
-        self.state = GameState()
-        self.selected_sq = None    # (r, c)
-        self.selected_slot = None  # 0, 1 (BLUE) or 3, 4 (RED)
-
-        self.info_label = tk.Label(root, font=("Helvetica", 14, "bold"))
-        self.info_label.pack(pady=5)
-
-        # RED (上側) のカード表示エリア
-        self.red_frame = tk.Frame(root)
-        self.red_frame.pack(pady=5)
-
-        # 中央エリア（盤面 + 交換用カード）
-        mid_frame = tk.Frame(root)
-        mid_frame.pack(pady=5)
-
-        self.board_canvas = tk.Canvas(mid_frame, width=300, height=300, bg="#e8d0a9")
-        self.board_canvas.pack(side=tk.LEFT, padx=10)
-        self.board_canvas.bind("<Button-1>", self.on_board_click)
-
-        self.side_frame = tk.Frame(mid_frame)
-        self.side_frame.pack(side=tk.LEFT, padx=10)
-
-        # BLUE (下側) のカード表示エリア
-        self.blue_frame = tk.Frame(root)
-        self.blue_frame.pack(pady=5)
-
-        self.draw_all()
-
-
-    def draw_card(self, parent, card_id, slot=None, rotate=False):
-        name = self.state.CARD_NAMES[card_id]
-        is_selected = (slot is not None and slot == self.selected_slot)
-        bg = "#fff2cc" if is_selected else "#f0f0f0"
-        relief = tk.SUNKEN if is_selected else tk.RAISED
-
-        frame = tk.Frame(parent, bd=2, relief=relief, bg=bg, padx=4, pady=4)
-
-        # ラベル(高さ22px) + 5x5グリッド(75px) を1つのCanvasにまとめる
-        cv = tk.Canvas(frame, width=75, height=97, bg=bg, highlightthickness=0)
-        cv.pack()
-
-        if rotate:
-            # 180度回転時: グリッドを上(y=0..75)、逆さまのカード名を下(y=86)に配置
-            grid_y0 = 0
-            cv.create_text(37, 86, text=name, font=("Helvetica", 10, "bold"), angle=180)
-        else:
-            # 通常時: カード名を上(y=11)、グリッドを下(y=22..97)に配置
-            grid_y0 = 22
-            cv.create_text(37, 11, text=name, font=("Helvetica", 10, "bold"))
-
-        sign = -1 if rotate else 1
-        moves = {(2 + sign * dr, 2 + sign * dc) for dr, dc in self.state.CARD_MOVES[name]}
-        stamp_color = "#4a90e2" if self.state.card_stamp_byname(name) == "blue" else "#e24a4a"
-
-        for r in range(5):
-            for c in range(5):
-                color = "white"
-                if (r, c) == (2, 2):
-                    color = "#444444"
-                elif (r, c) in moves:
-                    color = stamp_color
-                y1 = grid_y0 + r * 15
-                cv.create_rectangle(c * 15, y1, (c + 1) * 15, y1 + 15, fill=color, outline="#cccccc")
-
-        if slot is not None:
-            for w in (frame, cv):
-                w.bind("<Button-1>", lambda e, s=slot: self.on_card_click(s))
-        return frame
-
-    def draw_all(self):
-        print(hex(self.state.to_int()))
-        win = self.state.winner()
-        if win == GameState.PLAYER_BLUE:
-            self.info_label.config(text="勝負あり！ BLUE (下) の勝ち！", fg="#1f6feb")
-        elif win == GameState.PLAYER_RED:
-            self.info_label.config(text="勝負あり！ RED (上) の勝ち！", fg="#d73a49")
-        else:
-            turn_str = "BLUE (下)" if self.state.turn == GameState.PLAYER_BLUE else "RED (上)"
-            self.info_label.config(text=f"Turn: {turn_str}", fg="black")
-
-        # カード領域クリア＆再描画
-        for f in (self.red_frame, self.side_frame, self.blue_frame):
-            for w in f.winfo_children():
-                w.destroy()
-
-        for slot in (3, 4):
-            self.draw_card(self.red_frame, self.state.cards[slot], slot, rotate=True).pack(side=tk.LEFT, padx=5)
-
-        tk.Label(self.side_frame, text="Next Card").pack()
-        self.draw_card(self.side_frame, self.state.cards[2], slot=None).pack()
-
-        for slot in (0, 1):
-            self.draw_card(self.blue_frame, self.state.cards[slot], slot, rotate=False).pack(side=tk.LEFT, padx=5)
-
-        # 盤面描画
-        self.board_canvas.delete("all")
-        dests = []
-        if self.selected_sq and self.selected_slot is not None:
-            dests = self.state.legal_destinations(*self.selected_sq, self.state.cards[self.selected_slot])
-
-        for r in range(5):
-            for c in range(5):
-                x1, y1, x2, y2 = c * 60, r * 60, (c + 1) * 60, (r + 1) * 60
-                fill = "#e8d0a9"
-                if (r, c) in ((0, 2), (4, 2)):  # 玉座（Temple Arch）
-                    fill = "#d4b483"
-                if self.selected_sq == (r, c):
-                    fill = "#ffe066"
-                elif (r, c) in dests:
-                    fill = "#a8e6cf"
-
-                self.board_canvas.create_rectangle(x1, y1, x2, y2, fill=fill, outline="#5c4033")
-
-                player, ptype = self.state.piece(self.state.board[r * 5 + c])
-                if player != 0:
-                    pcolor = "#1f6feb" if player == GameState.PLAYER_BLUE else "#d73a49"
-                    pad = 10 if ptype == 1 else 18
-                    self.board_canvas.create_oval(x1+pad, y1+pad, x2-pad, y2-pad, fill=pcolor, outline="white", width=2)
-                    if ptype == 1:
-                        self.board_canvas.create_text(x1+30, y1+30, text="王", fill="white", font=("Helvetica", 12, "bold"))
-
-    def on_card_click(self, slot):
-        if self.state.is_game_over():
-            return
-        is_blue_slot = slot in (0, 1)
-        if (self.state.turn == GameState.PLAYER_BLUE and is_blue_slot) or \
-           (self.state.turn == GameState.PLAYER_RED and not is_blue_slot):
-            self.selected_slot = slot
-            self.draw_all()
-
-    def on_board_click(self, event):
-        c, r = event.x // 60, event.y // 60
-        if not (0 <= r < 5 and 0 <= c < 5):
-            return
-
-        # 移動先をクリックした場合
-        if self.selected_sq and self.selected_slot is not None:
-            dests = self.state.legal_destinations(*self.selected_sq, self.state.cards[self.selected_slot])
-            if (r, c) in dests:
-                self.state.apply_move(*self.selected_sq, r, c, self.selected_slot)
-                self.selected_sq = None
-                self.selected_slot = None
-                self.draw_all()
-                return
-
-        # 自分の駒を選択した場合
-        player, _ = self.state.piece(self.state.board[r * 5 + c])
-        if player == self.state.turn:
-            self.selected_sq = (r, c)
-            # 手札をまだ選んでいなければ1枚目を自動選択
-            if self.selected_slot is None:
-                self.selected_slot = 0 if self.state.turn == GameState.PLAYER_BLUE else 3
-            self.draw_all()
 
 if __name__ == "__main__":
     import time
     
     st = GameState(init_cards=("Ox", "Frog", "Tiger", "Monkey", "Elephant"))
     print(st)
+    search_depth = 11
     # before = st.to_int()
     t0 = time.perf_counter()
-    mv, score = st.best_move(depth=10)
+    mv, score = st.iterative_deepening(max_depth=search_depth)
     t1 = time.perf_counter()
     #assert st.to_int() == before, f"ああああ！状態が壊れたようだよ: {hex(before)} != {hex(st.to_int())}"
     sr, sc = mv[0]//5, mv[0]%5
     dr, dc = mv[1]//5, mv[1]%5
-    print(f"best_move={sr, sc} -> {dr, dc}, score={score}, time={t1 - t0:.4f}s")
+    print(f"best_move={sr, sc} -> {dr, dc}")
+    print(f"depth    score    time (sec)\n{search_depth}    {score}    {t1 - t0:.4f}")
     
     exit(0)
 
